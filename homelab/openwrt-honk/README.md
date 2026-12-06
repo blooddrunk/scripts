@@ -26,7 +26,8 @@
 | bitsflow | 日本，普通线路，延迟最低 | 日常国外流量 | 1 TB，每月 28 日重置 |
 
 lightlayer-zh 的流量最金贵，所以日常流量不碰它，只留给 AI 服务。
-旧的 lightlayer 退役之前暂且和 raksmart 一起算作"美国组"，退役时整块删掉即可。
+旧的 lightlayer 已于 2026-12-04 退役：订阅、`us` 组里对它的引用、它的直连规则块都已删掉，
+`us` 组现在只有 raksmart 一台（见「2026-12-04 部署记录」）。
 
 ### 流量怎么分类
 
@@ -344,6 +345,7 @@ raksmart 和 bitsflow 继续动态平衡。据此定稿：
 
 以退役 lightlayer 为例，就是删四处：`subscription` 里的 `lightlayer` 行、`us` 组里的
 `filter: subtag(lightlayer)`、规则段里 `# lightlayer …` 那一块（5 行），以及注释里的说明。
+（2026-12-04 已按这四步执行，记录见「部署流程」一节。）
 
 直接改路由器上的配置也可以，改完 `honk_subs.py router-home` 审计线上文件。
 手里有完整配置的本地副本时，`--patch FILE` 会按订阅实际内容重写规则段并审计；
@@ -387,6 +389,28 @@ raksmart 和 bitsflow 继续动态平衡。据此定稿：
   自动切回。期间配额脚本报过一次"取 lightlayer-zh 流量失败"（16:30），按设计没有动任何选择。
   故障原因没有查明：同一时段 komari 上 lightlayer-zh 的 agent 也停止上报了几分钟，
   更像那台 VPS 自身或它的线路出了状况。15:00 到 16:00 另有几次 bitsflow 取数失败，17:00 起恢复。
+
+**部署记录（2026-12-04 19:15，经 tailnet 远程执行）：老 lightlayer 退役**
+
+- VPS 正式退役（不是 lightlayer-zh）。Sub-Store 侧同日删除了它的订阅、MySub 成员、keepwarm 行和
+  规则 gist 条目，所以 `/download/lightlayer` 从此返回 404；家路由这边的配置是同一天按
+  「VPS 增删清单」删的四处。
+- 步骤：改模板 → `honk_subs.py --candidate`（审计无问题）→ 与线上文件差分，确认只有这四处 →
+  上传为 `/tmp/config.new.dae` → `honk-core config validate -c /tmp/config.new.dae --data-dir /etc/honk`
+  通过 → 挂看门狗 → 替换 → `honk-core reload`。日志出现 `Configuration applied — 44 routes active`
+  （原 49 条，正好少了删掉的 5 条规则）和 `outcome=Committed`。
+- 验证：运行态已无老 lightlayer 的节点，`us` 组只剩 raksmart 的两个节点；重载前后的选点一致
+  （`us`=raksmart-reality、`proxy`/`doh`=jp、`premium`=lightlayer-zh），重载后没有订阅失败日志。
+  LAN 设备一侧的分流没有实测（执行时人不在家），只测了路由器本机。
+- 备份在路由器 `/root/honk-quota/backup-20261204-1920/config.dae`，拷回原位再 `honk-core reload` 即可回退。
+- 2026-12-05 收尾（经用户授权）：已停用的 passwall2 配置里删掉了它的两个节点段（订阅自动生成的节点，
+  没有任何分流规则引用，回滚到 passwall2 的路径不受影响；改前副本 `passwall2.before-cleanup-20261205`
+  在同一备份目录）；11-20 的旧草稿 `config-draft.dae` 没有被任何地方引用，已挪进该备份目录。
+  honk 的状态库不用管：热重载后它自己删掉了该订阅的缓存行（活动行里已无痕迹，文件里的残影只是
+  SQLite 尚未覆盖的旧页，会随正常写入消失）。
+- 两个小坑：`honk-core config validate` 不接位置参数，文件要用 `-c` 指定；从路由器本机测出口时，
+  同一组 `proxy` 下不同站点会看到不同出口（4 个站点走 raksmart、1 个走 bitsflow），而
+  `/proxies/proxy` 的 `now` 始终是 jp——`score` 策略看起来是按目标站点分配的，`now` 不是全局唯一出口。
 
 **下次改配置的流程**（这次实际走过的步骤，已按踩到的坑修正）
 

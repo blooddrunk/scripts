@@ -22,7 +22,7 @@
   real      跑某份真实配置里原样的 group 段。需设环境变量 LAB_GROUPS 指向一个文件，内容是该配置
             的 group 段，并把 filter: subtag(...) 预先换成 filter: name(zh1|us1|jp1)：
               sed -n '/^group {/,/^}/p' config.dae | sed -e 's/subtag(lightlayer-zh)/name(zh1)/' \
-                  -e 's/subtag(raksmart)/name(us1)/' -e '/subtag(lightlayer)/d' -e 's/subtag(bitsflow)/name(jp1)/' > groups.dae
+                  -e 's/subtag(raksmart)/name(us1)/' -e 's/subtag(bitsflow)/name(jp1)/' > groups.dae
             LAB_GROUPS=groups.dae unshare -Urn sh -c "ip link set lo up; python3 honk_group_lab.py <honk-core> <工作目录> real"
   nofinal   对照：不配 final，首选下线后应当无路可走
   fallback  对照：premium 用 fallback 策略，首选恢复后不切回

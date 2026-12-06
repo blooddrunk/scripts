@@ -1,5 +1,5 @@
 # ============================================================
-# router-home 的 honk 配置（脱敏模板）— 2026-11-25 12:14 起线上的方案
+# router-home 的 honk 配置（脱敏模板）— 2026-11-25 12:14 起线上的方案（2026-12-04 退役老 lightlayer）
 # 大白话的架构说明见同目录 README.md「配置架构」；部署记录与流程见「部署流程与 2026-11-25 部署记录」
 #
 # 这是唯一来源，不要直接编辑：改完本文件后运行
@@ -8,7 +8,6 @@
 #
 # 占位符：
 #   - 203.0.113.10  -> raksmart 公网 IP
-#   - 203.0.113.20  -> lightlayer 公网 IP
 #   - 203.0.113.40  -> lightlayer-zh 公网 IP
 #   - 203.0.113.30  -> bitsflow 公网 IP
 #   - example.top   -> 自建域名后缀
@@ -93,9 +92,6 @@ subscription {
     raksmart: 'https://substore.example.top/TOKEN/download/raksmart' {
         route: direct
     }
-    lightlayer: 'https://substore.example.top/TOKEN/download/lightlayer' {
-        route: direct
-    }
     lightlayer-zh: 'https://substore.example.top/TOKEN/download/lightlayer-zh' {
         route: direct
     }
@@ -117,10 +113,9 @@ group {
         tolerance: 50
         final: us
     }
-    # us：raksmart（暂时还有待退役的 lightlayer）。整台不通 → jp
+    # us：raksmart。整台不通 → jp
     us {
         filter: subtag(raksmart)
-        filter: subtag(lightlayer)
         policy: min_moving_avg
         tolerance: 50
         final: jp
@@ -235,13 +230,6 @@ routing {
     dip(203.0.113.10/32) && l4proto(udp) && dport(48000-50000) -> direct(must)
     sip(203.0.113.10/32) && l4proto(udp) && sport(48000-50000) -> direct(must)
     dip(203.0.113.10/32) && l4proto(tcp) && dport(443) -> direct(must)
-
-    # lightlayer 203.0.113.20（hy2 固定口 36143）
-    dip(203.0.113.20/32) && l4proto(udp) && dport(36143) -> direct(must)
-    sip(203.0.113.20/32) && l4proto(udp) && sport(36143) -> direct(must)
-    dip(203.0.113.20/32) && l4proto(udp) && dport(48000-50000) -> direct(must)
-    sip(203.0.113.20/32) && l4proto(udp) && sport(48000-50000) -> direct(must)
-    dip(203.0.113.20/32) && l4proto(tcp) && dport(443) -> direct(must)
 
     # lightlayer-zh 203.0.113.40（hy2 固定口 15672）
     dip(203.0.113.40/32) && l4proto(udp) && dport(15672) -> direct(must)
