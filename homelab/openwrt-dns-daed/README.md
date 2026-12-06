@@ -115,7 +115,7 @@ hy2 节点存活时延迟更低，会被选中承载流量，几十分钟后死�
 
 所以 `main` 的过滤用的是显式名单 `raksmart-reality|lightlayer-zh-reality`，而不是笼统的 `reality`。以后往 `main` 里加新的美国 VPS，要同步把它的 Reality 节点名加进这个正则（`proxy`、`ai`、`tailscale-ctrl` 三处）。
 
-老 lightlayer 的 Reality 节点**暂时留在 Sub-Store 里**（观察从公司网络的 TCP 是否会恢复），只是不被分组选用。确认恢复后，把 `lightlayer-reality` 加进上面三处正则即可重新启用。
+老 lightlayer 的 Reality 节点曾在 11-25 起暂时留在 Sub-Store 里观察；**2026-12-04 该 VPS 正式退役**，已从 Sub-Store（订阅、MySub 成员、keepwarm、规则 gist）和三台路由器上全部移除，`main` 订阅现在只有 raksmart 与 lightlayer-zh 各两个节点。
 
 ### bitsflow 在 `proxy` 里意味着什么
 
@@ -149,7 +149,7 @@ bitsflow 的 Reality 节点从公司网络测出来延迟最低，**各时段约
 
 | 订阅 | 内容 | 说明 |
 |---|---|---|
-| `main` | MySub `profile=main`：raksmart、lightlayer、lightlayer-zh | 原标签在 qi 上是 `main-hy2`，已统一为 `main` |
+| `main` | MySub `profile=main`：raksmart、lightlayer-zh | 原标签在 qi 上是 `main-hy2`，已统一为 `main`；2026-12-04 老 lightlayer 退役后不再包含它 |
 | `backup` | MySub `profile=backup`：bitsflow | 原标签 `JP` |
 
 原来的 `premium` 订阅是 MySub `profile=main&region=US`。nosla 退役后 main 档只剩美国节点，`region=US` 成了空操作，两个订阅返回完全相同的节点——这就是"main 和 premium 结果一样"的原因。该订阅和同名分组已删除。
@@ -179,7 +179,7 @@ bitsflow 的 Reality 节点从公司网络测出来延迟最低，**各时段约
 
 ### 源头文件与工具
 
-- 路由器上的 `/etc/openwrt-dns-daed.conf` 与 `/etc/openwrt-dns-daed.d/routing-extra.dae` 已同步到本方案（`DAED_GROUP_PREMIUM="ai"`、`PREMIUM_GEOSITES` 含 AI 分类、`NODE_ENDPOINTS` 去掉 nosla 并加入 lightlayer-zh）。改之前的副本带 `.bak-20261125` 后缀。
+- 路由器上的 `/etc/openwrt-dns-daed.conf` 与 `/etc/openwrt-dns-daed.d/routing-extra.dae` 已同步到本方案（`DAED_GROUP_PREMIUM="ai"`、`PREMIUM_GEOSITES` 含 AI 分类、`NODE_ENDPOINTS` 去掉 nosla 并加入 lightlayer-zh）。改之前的副本带 `.bak-20261125` 后缀。2026-12-04 老 lightlayer 退役时，两台的 `NODE_ENDPOINTS`、`routing-extra.dae` 与线上 Routing 又同步去掉了它的 hy2 固定口、跳跃段和 Reality 443 条目，并删除了它的 `/32 mtu 1280` 主机路由（`vpsmtu3`）；改之前的副本在各机 `/root/retire-lightlayer-20261204-1930/`。
 - 生成脚本会把 `routing-extra.dae` 插在 AI 规则块**之前**，所以文件里的 Google 规则显式排除了 AI 分类，保证无论顺序如何这些域名都落到 `ai`。线上生效的 Routing 文本是手工调整过顺序的版本，以线上文本为准；`install` 重新生成的片段只作为起点。
 - 变更通过 daed 的 GraphQL 接口完成（`http://<路由器>:2023/graphql`），不直接改 `wing.db`。本次使用的脚本与备份在运维机上 `~/router-work-20261125/`、`~/router-backups-20261125/`（含凭据，不要外传）。
 
@@ -578,10 +578,11 @@ tailscale netcheck    # tokyo/nosla 延迟应明显下降(经本机出口节点)
 上游网关对国际方向走隧道（:443 实测 MTU≈1280、其它端口≈1492），**超尺寸段静默丢弃且不回 ICMP**。WAN 口 MTU 1500 让本机与客户端按 MSS 1460 切段 → 直连自建域名的 TLS 在 ClientHello 后永远卡死，reality 节点也被连坐团灭（完整分析见 [troubleshooting 情况 N](docs/troubleshooting.md)）。两项加固缺一不可：
 
 ```sh
-# ① 三台自建 VPS 各加一条 /32 mtu 1280 主机路由
+# ① 在用的三台自建 VPS 各加一条 /32 mtu 1280 主机路由
 #    （本机 TCP 的 MSS 由路由 MTU 决定 → 自动 1240；QUIC/hy2 走默认路由不受影响）
+#    IP 以当时在用的机器为准；VPS 退役后用 uci delete + ip route del 删掉它那一条
 n=0
-for ip in 82.139.215.223 216.23.86.169 154.82.20.241; do
+for ip in 216.23.86.169 107.148.154.129 154.83.158.21; do
   n=$((n+1))
   uci set network.vpsmtu$n='route'
   uci set network.vpsmtu$n.interface='wan'
@@ -590,7 +591,7 @@ for ip in 82.139.215.223 216.23.86.169 154.82.20.241; do
   uci set network.vpsmtu$n.mtu='1280'
 done
 uci commit network
-for ip in 82.139.215.223 216.23.86.169 154.82.20.241; do
+for ip in 216.23.86.169 107.148.154.129 154.83.158.21; do
   ip route replace "$ip/32" via 172.17.48.1 dev eth1 mtu 1280   # ← 立即生效，网关/接口按实际
 done
 ```
@@ -614,11 +615,11 @@ nft add chain inet fw4 mss_clamp_forward '{ type filter hook forward priority ma
 nft add rule  inet fw4 mss_clamp_forward 'oifname "eth1" tcp flags syn tcp option maxseg size > 1240 tcp option maxseg size set 1240'
 ```
 
-验收：`curl -sk -o /dev/null -w '%{http_code} %{time_total}s\n' https://relay.haoqi90.top/` 路由器本机与 LAN 客户端都应在 1s 内返回；daed 日志不再出现 `failed to dial <VPS>:443`，被连坐的 reality dialer 在一个检测周期内 `NOT ALIVE → ALIVE` 集体复活。
+验收：对一个**走直连**的自建 HTTPS 域名执行 `curl -sk -o /dev/null -w '%{http_code} %{time_total}s\n' https://<域名>/`，路由器本机与 LAN 客户端都应在 1s 内返回（原测试地址 `relay.haoqi90.top` 已随 nosla 退役，其 DNS 记录于 2026-12-06 删除）；daed 日志不再出现 `failed to dial <VPS>:443`，被连坐的 reality dialer 在一个检测周期内 `NOT ALIVE → ALIVE` 集体复活。
 
 > **为什么不是别的方案**：`TCPMSS` 钳制只重写 SYN 选项、管不住本机发送栈（本机必须靠主机路由 MTU）；把 WAN 口 MTU 全局降到 1280 会杀死 hysteria2 的 QUIC（实测 hy2 dialer 全灭、代理组下线）。组合拳 = TCP 走 /32 小 MTU、UDP/QUIC 走默认 1500。
 
-> **每台在用的 VPS 都要有一条**（换新 VPS/IP 后同步补）。2026-11-23 上线的 lightlayer-zh 两台都漏了，2026-11-25 补齐：`uci` 段 `network.vpsmtu5`，网关取自 WAN 默认路由。nosla 已退役，其路由（`vpsmtu1`）仍在，无害。
+> **每台在用的 VPS 都要有一条**（换新 VPS/IP 后同步补）。2026-11-23 上线的 lightlayer-zh 两台都漏了，2026-11-25 补齐：`uci` 段 `network.vpsmtu5`，网关取自 WAN 默认路由。nosla 与老 lightlayer 都已退役，它们留下的路由（`vpsmtu1`、`vpsmtu3`）已分别于 2026-12-05、2026-12-04 从两台删除；现在只保留在用的三条（bitsflow、raksmart、lightlayer-zh）。
 
 ---
 

@@ -141,7 +141,7 @@ grep "Health check will only verify" /var/log/daed/daed.log | tail -1   # outbou
 1. `/etc/nftables.d/20-mss-clamp.nft` —— fw4 include，output/forward 链把 SYN 上 `MSS>1240` 钳到 1240（模板见 README「上游 MTU 黑洞加固」）；
 2. `uci` 的 `vpsmtu*` /32 mtu 1280 主机路由——**每台在用的 VPS 一条**，新增 VPS 后同步补（2026-11-25 补齐了 lightlayer-zh）。
 
-验收：路由器本机 `curl https://relay.haoqi90.top/` 1s 内返回 401/200，daed 日志无 `failed to dial <VPS>:443`。
+验收：路由器本机对一个**走直连**的自建 HTTPS 域名 `curl`，1s 内返回（原测试地址 `relay.haoqi90.top` 已随 nosla 退役），daed 日志无 `failed to dial <VPS>:443`。
 
 ## 9. 相关文档
 
