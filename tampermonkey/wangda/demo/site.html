@@ -1,0 +1,458 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>中国移动网上人才发展中心</title>
+<style>
+  body { margin: 0; font: 14px/1.6 system-ui, "Microsoft YaHei", sans-serif; color: #222; }
+  h1 { font-size: 18px; margin: 12px 16px; }
+  .chapter-list dl { margin: 4px; padding: 6px; border: 1px solid #ddd; cursor: pointer; }
+  .chapter-list dl.focus { border-color: #2470f0; background: #eef4ff; }
+  .player-content { min-height: 140px; border: 1px dashed #bbb; padding: 8px; }
+  .viewerContainer { height: 120px; overflow: auto; border: 1px solid #ccc; }
+  .page-alert { position: fixed; left: 30%; top: 30%; background: #fff; border: 1px solid #ccc; padding: 20px; }
+  .study-status.done { color: #35c46a; }
+  .subject-catalog-style-2 .catalog-state { font-weight: 600; margin-top: 12px; }
+  .subject-catalog .catalog-state { font-weight: 600; margin-top: 12px; }
+  .subject-catalog .item { padding: 6px 0; border-bottom: 1px solid #eee; }
+  /* 与站点 maintwo-*.css 一致 */
+  .answer-paper-wrapper-anti-cheating{-webkit-touch-callout:none!important;-webkit-user-select:none!important;-moz-user-select:none!important;-ms-user-select:none!important;user-select:none!important}
+  .question-type-item { border-top: 1px solid #eee; padding: 12px 0; }
+  .preview-list dd label { margin-left: 6px; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+// 网大前端的最小复刻：只保留 wangda-helper.user.js 依赖的 DOM 结构与行为（结构取自 2026-12-08 另存的页面，
+// 行为取自 study-*.js / exam-*.js 的静态分析）。进度用 localStorage 模拟服务端，刷新后保留。
+(function () {
+  var site = window.__site = {
+    plays: 0, opens: [], answers: {}, switchTimes: 0, forceSubmitted: false, clipBlocked: 0,
+    keyBlocked: 0, ctxBlocked: 0, closeWindowCalls: 0, devtoolsOpen: false, restPrompts: 0, userActivated: false,
+  };
+  // 用户手势：只有可信点击（真实鼠标 / Playwright 点击）才算，脚本自己 .click() 出来的不算
+  document.addEventListener('click', function (e) { if (e.isTrusted) site.userActivated = true; }, true);
+  var ID = {
+    subjCourse: '11111111-1111-4111-8111-111111111111',
+    subjTopic: '22222222-2222-4222-8222-222222222222',
+    sub1: '33333333-3333-4333-8333-333333333333',
+    sub2: '44444444-4444-4444-8444-444444444444',
+    cA: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+    cB: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+    cC: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+    cD: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+    cE: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+    cF: 'ffffffff-ffff-4fff-8fff-ffffffffffff',
+    cG: 'abababab-abab-4bab-8bab-abababababab',
+    cH: 'cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcdcd',
+    cL: 'efefefef-efef-4fef-8fef-efefefefefef',
+    cZ: '12121212-1212-4212-8212-121212121212',
+  };
+  var PKEY = '__site.progress';
+  function loadProgress() { try { return JSON.parse(localStorage.getItem(PKEY) || '{}'); } catch (e) { return {}; } }
+  function saveProgress(p) { localStorage.setItem(PKEY, JSON.stringify(p)); }
+  var COURSES = {};
+  function course(rid, title, sections, extra) { COURSES[rid] = Object.assign({ rid: rid, title: title, sections: sections }, extra || {}); }
+  course(ID.cA, '课程A', [{ kind: 'ok' }, { kind: 'ok' }]);
+  course(ID.cB, '课程B', [{ kind: 'ok', dur: 2 }, { kind: 'broken-once' }, { kind: 'pdf' }]);
+  course(ID.cC, '选修课程C', [{ kind: 'ok', dur: 1 }]);
+  course(ID.cD, '专题内课程D', [{ kind: 'ok', dur: 1 }]);
+  course(ID.cE, '已完成课程E', [{ kind: 'ok', dur: 1 }]);
+  course(ID.cF, '子专题课程F', [{ kind: 'ok', dur: 1 }, { kind: 'ok', dur: 1 }]);
+  course(ID.cG, '坏课程G', [{ kind: 'no-progress', dur: 1 }]);
+  course(ID.cH, '子专题课程H', [{ kind: 'ok', dur: 1 }]);
+  course(ID.cL, '长课程L', [{ kind: 'ok', dur: 600 }]);
+  course(ID.cZ, '锁定课程Z', [{ kind: 'ok', dur: 1 }, { kind: 'locked', dur: 1 }]);
+  var CATALOGS = {};
+  CATALOGS[ID.subjCourse] = { layout: 'course', title: '测试课程（课程版式）', modules: [
+    { title: '模块一（必修）', items: [
+      { type: 10, rid: ID.cA, title: '课程A' },
+      { type: 10, rid: ID.cB, title: '课程B' },
+      { type: 9, rid: 'exam-0001', title: '在线测试' },
+    ] },
+    { title: '模块二（选修）', items: [{ type: 10, rid: ID.cC, title: '选修课程C' }] },
+  ] };
+  CATALOGS[ID.subjTopic] = { layout: 'topic', title: '测试专题（专题版式）', modules: [
+    { title: '党建综合能力', items: [
+      { type: 16, rid: ID.sub1, title: '子专题一' },
+      { type: 10, rid: ID.cD, title: '专题内课程D' },
+      { type: 9, rid: 'exam-0002', title: '党建综合能力测验' },
+    ] },
+    { title: '通用素质能力', items: [
+      { type: 10, rid: ID.cE, title: '已完成课程E' },
+      { type: 16, rid: ID.sub2, title: '子专题二' },
+    ] },
+    { title: '技术专业能力', items: [{ type: 3, rid: '', title: '外部链接' }] },
+  ] };
+  CATALOGS[ID.sub1] = { layout: 'course', title: '子专题一', modules: [
+    { title: '必修内容', items: [{ type: 10, rid: ID.cF, title: '子专题课程F' }, { type: 10, rid: ID.cG, title: '坏课程G' }] },
+  ] };
+  CATALOGS[ID.sub2] = { layout: 'topic', title: '子专题二', modules: [
+    { title: '必修内容', items: [{ type: 16, rid: ID.sub1, title: '子专题一（重复出现）' }, { type: 10, rid: ID.cH, title: '子专题课程H' }] },
+  ] };
+  var TYPE_TEXT = { 3: '链接', 9: '考试', 10: '课程', 16: '专题' };
+  var app = document.getElementById('app');
+
+  function courseState(rid) {
+    var def = COURSES[rid];
+    if (!def) return [];
+    var p = loadProgress();
+    if (!p[rid]) { p[rid] = def.sections.map(function () { return false; }); saveProgress(p); }
+    return p[rid];
+  }
+  function courseDone(rid) { return courseState(rid).every(Boolean); }
+
+  /* ---------------- disable-devtool 复刻 ----------------
+   * 按 exam-*.js 里打包的库（theajack/disable-devtool）结构改写：检测循环、检测器、快捷键/右键屏蔽。
+   * console.log/table/clear 的引用在初始化时取走，与原库一致。
+   * 真实世界里"DevTools 打开"时控制台会渲染被打印的对象；这里用 __site.devtoolsOpen 模拟该行为。 */
+  function startDisableDevtool(opts) {
+    var F = Object.assign({ interval: 500, clearIntervalWhenDevOpenTrigger: false, ondevtoolopen: null, clearLog: true, disableMenu: true, detectors: [0, 1, 3, 4, 5, 6, 7] }, opts);
+    var O = console.log.bind(console), P = (console.table || console.log).bind(console), clear = console.clear.bind(console);
+    var api = { isSuspend: false };
+    var work = 0;
+    function isOpen() { return !!window.__site.devtoolsOpen; }
+    function print(x) { work++; O(x); if (isOpen()) { if (x && x.nodeType === 1) { void x.id; } else { String(x); } } }
+    function table(x) { if (isOpen()) { work += 100; /* 模拟表格渲染耗时 */ } P(x); }
+    function large() { var o = {}, a = [], k; for (k = 0; k < 500; k++) o[k] = String(k); for (k = 0; k < 50; k++) a.push(o); return a; }
+    // "耗时"用工作量计数而不是墙上时钟：毫秒计时在无头环境里会被调度抖动误判（线上真实库确实如此，见 S11）
+    function timed(fn) { var s = work; fn(); return work - s; }
+    function opened(type) { console.warn('You don\'t have permission to use DEVTOOL!【type = ' + type + '】'); F.clearIntervalWhenDevOpenTrigger && clearInterval(J); clearTimeout(Y); F.ondevtoolopen && F.ondevtoolopen(type); }
+    var d0 = { init: function () { this.reg = /./; this.reg.toString = function () { opened(0); return ''; }; }, detect: function () { print(this.reg); }, enabled: false };
+    var d1 = { init: function () { var e = this; this.div = document.createElement('div'); Object.defineProperty(this.div, 'id', { get: function () { opened(1); } }); }, detect: function () { print(this.div); }, enabled: true };
+    var d3 = { init: function () { var e = this; this.count = 0; this.date = new Date(); this.date.toString = function () { e.count++; return ''; }; }, detect: function () { this.count = 0; print(this.date); F.clearLog && clear(); this.count >= 2 && opened(3); }, enabled: true };
+    var d4 = { init: function () { var e = this; this.count = 0; this.func = function () {}; this.func.toString = function () { e.count++; return ''; }; }, detect: function () { this.count = 0; print(this.func); F.clearLog && clear(); this.count >= 2 && opened(4); }, enabled: true };
+    var d5 = { detect: function () { var s = Date.now(); Date.now() - s > 100 && opened(5); }, enabled: false }; // 仅 iOS Chrome/Edge 启用
+    var d6 = { init: function () { this.maxPrintTime = 0; this.count = 0; this.largeObjectArray = large(); }, detect: function () { var e = this, n = timed(function () { table(e.largeObjectArray); }), a = timed(function () { print(e.largeObjectArray); }); e.maxPrintTime = Math.max(e.maxPrintTime, a); F.clearLog && clear(); if (n === 0 || e.maxPrintTime === 0) return false; if (n > 10 * e.maxPrintTime) { if (e.count >= 2) opened(6); else { e.count++; e.detect(); } } return false; }, enabled: true };
+    var d7 = { detect: function () { (window.eruda && window.eruda._devTools && window.eruda._devTools._isShow || window._vcOrigConsole && window.document.querySelector('#__vconsole.vc-toggle')) && opened(7); }, enabled: true };
+    var all = [d0, d1, null, d3, d4, d5, d6, d7]; // 下标 = 检测器编号
+    var list = F.detectors.map(function (n) { return all[n]; }).filter(function (d) { return d && d.enabled; });
+    list.forEach(function (d) { d.init && d.init(); });
+    window.addEventListener('keydown', function (e) {
+      var k = e.keyCode || e.which;
+      if (k === 123 || (e.ctrlKey && e.shiftKey && (k === 73 || k === 74)) || (e.ctrlKey && (k === 83 || k === 85))) { e.preventDefault(); window.__site.keyBlocked++; }
+    }, true);
+    F.disableMenu && window.addEventListener('contextmenu', function (e) { e.preventDefault(); window.__site.ctxBlocked++; });
+    // 回调源码带库的公开开关 isSuspend（与原库一致）。futureLoop 变体模拟库改版后源码不再出现该字面量，
+    // 用于验证脚本的后两层兜底（拦截 about:blank 自跳转、console.clear 失效）。
+    function runRound() { list.forEach(function (d) { d.detect(); }); if (F.clearLog) { clear(); } }
+    var loop = window.__futureLoop
+      ? function () { if (!(api['is' + 'Suspend'] || document.hidden || false)) runRound(); } // 变体：源码不含 isSuspend 字面量
+      : function () { if (!(api.isSuspend || document.hidden || false)) runRound(); };       // 与原库一致
+    var J = window.setInterval(loop, F.interval);
+    var Y = window.setTimeout(function () { clearInterval(J); }, 60000);
+    window.__disableDevtool = api;
+  }
+
+  /* ---------------- 课程详情页 ---------------- */
+  var currentVideo = null;
+  var BACK_RATE = 1.5;
+
+  function makeMockVideo(sec) {
+    var v = document.createElement('video');
+    v.id = 'D724player_html5_api';
+    v.className = 'vjs-tech';
+    var dur = sec.dur || 3;
+    var rate = 1, playing = false, ended = false, t = 0, timer = null, last = 0, muted = false;
+    var broken = sec.mode === 'broken';
+    function done() { playing = false; ended = true; clearInterval(timer); v.dispatchEvent(new Event('pause')); v.dispatchEvent(new Event('ended')); }
+    Object.defineProperties(v, {
+      playbackRate: { get: function () { return rate; }, set: function (x) { x = Number(x); if (x !== rate) { rate = x; setTimeout(function () { v.dispatchEvent(new Event('ratechange')); }, 0); } }, configurable: true },
+      muted: { get: function () { return muted; }, set: function (x) { muted = !!x; }, configurable: true },
+      autoplay: { get: function () { return true; }, set: function () {}, configurable: true },
+      paused: { get: function () { return !playing; }, configurable: true },
+      ended: { get: function () { return ended; }, configurable: true },
+      // 和真实 video 一致：往回拖动后"已播完"状态解除
+      currentTime: { get: function () { return t; }, set: function (x) { t = Math.max(0, Math.min(dur, Number(x) || 0)); if (ended && t < dur) { ended = false; playing = false; v.dispatchEvent(new Event('seeked')); } }, configurable: true },
+      duration: { get: function () { return dur; }, configurable: true },
+      readyState: { get: function () { return broken ? 0 : 4; }, configurable: true },
+      networkState: { get: function () { return broken ? 3 : 1; }, configurable: true },
+      error: { get: function () { return broken ? { code: 4, message: 'MEDIA_ERR_SRC_NOT_SUPPORTED' } : null; }, configurable: true },
+    });
+    v.play = function () {
+      if (broken || ended) return Promise.resolve();
+      // 浏览器自动播放策略：文档没有用户手势（可信点击）时，有声播放被拒绝
+      if (!site.userActivated && !muted) {
+        var err = new Error("play() failed because the user didn't interact with the document first.");
+        err.name = 'NotAllowedError';
+        return Promise.reject(err);
+      }
+      if (!playing) {
+        playing = true;
+        last = Date.now();
+        site.plays++;
+        v.dispatchEvent(new Event('playing'));
+        timer = setInterval(function () {
+          var now = Date.now();
+          if (sec.mode !== 'stuck') t = Math.min(dur, t + (now - last) / 1000 * rate);
+          last = now;
+          v.dispatchEvent(new Event('timeupdate'));
+          if (t >= dur) done();
+        }, 100);
+      }
+      return Promise.resolve();
+    };
+    v.pause = function () { if (playing) { playing = false; clearInterval(timer); v.dispatchEvent(new Event('pause')); } };
+    return v;
+  }
+
+  function renderCourse(rid) {
+    document.title = COURSES[rid].title;
+    var def = COURSES[rid];
+    var st = courseState(rid);
+    var cur = st.indexOf(false);
+    if (cur < 0) cur = def.sections.length - 1;
+    function secId(i) { return rid.replace(/-/g, '').slice(0, 20) + '000000' + i; }
+    function persist() { var p = loadProgress(); p[rid] = st; saveProgress(p); } // 对应服务端记录进度
+    app.innerHTML = '<div class="new-content" data-current="study/course/detail"><div class="course-detail-page"><div id="D401course-side-catalog" class="course-side-catalog"><div class="side-content">' +
+      '<div class="course-chapter" data-region="chapter"><div class="chapter-main relative"><div class="course-side-title-row"><div class="text-overflow" title="' + def.title + '">' + def.title + '</div></div>' +
+      '<div class="chapter-list tabs-cont"><div class="chapter-list chapter-all"><ul><li><div class="chapters"></div></li></ul></div></div>' +
+      '</div></div></div><div class="player-wrapper"><div class="player-stage"><div class="player-content" data-region="player" data-current="study/course/detail:player"></div></div></div></div></div>';
+    function chapters() {
+      return def.sections.map(function (s, i) {
+        var done = st[i];
+        return '<dl class="required' + (i === cur ? ' focus' : '') + '" data-idx="' + i + '" id="D472show-sections' + secId(i) + '" data-sectiontype="' + (s.kind === 'pdf' ? 1 : 6) + '" data-resourceid="' + rid + '" data-courseid="' + rid + '">' +
+          '<dt><div class="course-title"><div class="title-overflow"><div class="qcontent" title="第' + (i + 1) + '节: ' + def.title + '-' + (i + 1) + '">第' + (i + 1) + '节: ' + def.title + '-' + (i + 1) + '</div></div></div></dt>' +
+          '<dd><div class="item sub-text">' + (s.kind === 'pdf' ? '文档' : '视频') + '</div><div class="item continue pointer"><i class="iconfont"></i><span>' + (done ? '已完成' : '未开始') + '</span></div></dd></dl>';
+      }).join('');
+    }
+    function drawChapters() {
+      app.querySelector('.chapters').innerHTML = chapters();
+      app.querySelectorAll('.chapter-list dl').forEach(function (dl) { dl.classList.toggle('focus', Number(dl.getAttribute('data-idx')) === cur); });
+    }
+    function openSection(i) {
+      cur = i;
+      site.opens.push(rid.slice(0, 1) + i);
+      drawChapters();
+      var holder = app.querySelector('.player-content');
+      if (currentVideo) { currentVideo.pause(); currentVideo = null; }
+      holder.innerHTML = '';
+      var wrap = document.createElement('div');
+      wrap.id = 'D471container';
+      wrap.setAttribute('data-dynamic-key', secId(i));
+      wrap.setAttribute('data-current', 'study/course/detail/player/video');
+      var vc = document.createElement('div');
+      vc.className = 'video-container';
+      wrap.appendChild(vc);
+      holder.appendChild(wrap);
+      var s = def.sections[i];
+      if (s.kind === 'pdf') {
+        // 对应 auto-play-helper：到底后至少停留 11s 再记完成并下一节
+        var pdf = document.createElement('div');
+        pdf.className = 'viewerContainer';
+        pdf.innerHTML = '<div style="height:2000px">PDF</div>';
+        vc.appendChild(pdf);
+        setTimeout(function () { st[i] = true; persist(); drawChapters(); setTimeout(autoNext, 300); }, 11000);
+        return;
+      }
+      if (s.kind === 'locked') { vc.textContent = '该章节已锁定'; return; }
+      var mode = s.kind;
+      if (s.kind === 'broken-once') {
+        var key = '__site.broken.' + rid + '.' + i;
+        var n = Number(sessionStorage.getItem(key) || 0);
+        sessionStorage.setItem(key, String(n + 1));
+        mode = n === 0 ? 'broken' : 'ok';
+      }
+      var player = document.createElement('div');
+      player.className = 'video-js vjs-default-skin vjs-paused' + (mode === 'broken' ? ' vjs-error' : '');
+      player.id = 'D724player';
+      vc.appendChild(player);
+      var v = makeMockVideo({ mode: mode, dur: s.dur || 3 });
+      currentVideo = v;
+      player.appendChild(v);
+      // 站点 view-video 的 ratechange：非基准倍速回退（3x 除外）
+      v.addEventListener('ratechange', function () {
+        if (v.playbackRate !== BACK_RATE && v.playbackRate !== 3) v.playbackRate = BACK_RATE;
+        localStorage.setItem('cache-doubling-speed', String(v.playbackRate));
+      });
+      // 站点 a.video.ended：提交进度后 nextSection
+      v.addEventListener('ended', function () {
+        if (s.kind === 'no-progress') return;
+        st[i] = true;
+        persist();
+        drawChapters();
+        setTimeout(autoNext, 300);
+      });
+      // 连续学习提示（alert-mousestay）
+      var alertBox = document.createElement('div');
+      alertBox.className = 'page-alert aaa';
+      alertBox.style.display = 'none';
+      alertBox.innerHTML = '<div class="fresh-course-tip"><p class="alert-text">温馨提示：您已连续学习30分钟，是否继续？</p><div class="btn-group"><div id="D728keep-on-learn" class="btn-item">继续学习</div><div id="D728have-a-rest" class="btn-item color-btn">休息一下</div></div></div>';
+      vc.appendChild(alertBox);
+      alertBox.querySelector('#D728keep-on-learn').addEventListener('click', function () { alertBox.style.display = 'none'; v.play().catch(function () {}); });
+      site.showRestPrompt = function () { site.restPrompts++; alertBox.style.display = 'block'; v.pause(); };
+    }
+    function autoNext() { var n = st.indexOf(false); if (n >= 0 && n !== cur) openSection(n); }
+    app.querySelector('.chapter-list').addEventListener('click', function (e) {
+      var dl = e.target.closest('dl');
+      if (!dl) return;
+      if (def.locked) return; // 前置条件未满足：点击无效
+      openSection(Number(dl.getAttribute('data-idx')));
+    });
+    drawChapters();
+    openSection(cur);
+    startDisableDevtool({ clearIntervalWhenDevOpenTrigger: false, ondevtoolopen: function () { window.open('about:blank', '_self'); } });
+  }
+
+  /* ---------------- 目录页（课程版式 / 专题版式） ---------------- */
+  function renderCatalog(sid) {
+    var cat = CATALOGS[sid];
+    document.title = cat.title;
+    var style = cat.layout === 'course' ? 'subject-catalog-style-2' : 'subject-catalog';
+    var html = '<div class="new-content" data-current="study/subject/detail"><div class="subject-detail-page"><section class="section"><div class="title-row clearfix"><div class="h3">' + cat.title + '</div></div></section><section class="section"><div class="' + style + '">';
+    var n = 100;
+    cat.modules.forEach(function (mod) {
+      var mid = 'm' + (n++);
+      if (cat.layout === 'course') {
+        html += '<div class="catalog-state new"><div class="catalog-state-left inline-block"><div class="title-state title" title="' + mod.title + '">' + mod.title + '</div></div></div><div class="catalog-main"><div class="main-list new"><ul id="D598sectionDiv-' + mid + '">';
+        mod.items.forEach(function (it) {
+          var done = it.type === 10 ? courseDone(it.rid) : false;
+          html += '<li class="new"><div class="content new ' + it.rid + ' "><div class="img course-item">' +
+            '<a class="btn small" href="javascript:;" id="D598studyBtns-' + it.rid + '" data-resource-id="' + it.rid + '" data-section-type="' + it.type + '">' + (done ? '重新学习' : '开始学习') + '</a>' +
+            '<div class="study-status ' + (done ? 'done' : 'not-start') + '">' + (done ? '已完成' : '未开始') + '</div>' +
+            '<div class="img-cont" id="D598studyBtn-' + it.rid + '" data-resource-id="' + it.rid + '" data-section-type="' + it.type + '"></div></div>' +
+            '<div class="clearfix"><div class="pull-left lib color3">' + (TYPE_TEXT[it.type] || '') + '</div><div class="text-overflow title" title="' + it.title + '"><a class="normal" href="javascript:;">' + it.title + '</a></div></div></div></li>';
+        });
+        html += '</ul></div></div>';
+      } else {
+        html += '<ul><li><div class="catalog-state"><div class="catalog-state-left inline-block"><div class="title-state text-overflow w-full" title="' + mod.title + '">' + mod.title + '</div></div></div><div id="D582sectionDiv-' + mid + '" class="catalog-state-info">';
+        mod.items.forEach(function (it) {
+          var done = it.type === 10 ? courseDone(it.rid) : it.status === '已完成';
+          html += '<div class="item course-item ' + it.rid + ' " id="D582goCourse-' + it.rid + '"><div class="inline-block attribute"><span>[' + (TYPE_TEXT[it.type] || '') + ']</span></div>' +
+            '<div class="inline-block title"><div class="text-overflow" title="' + it.title + '"><div><div><div class="text-overflow">' + it.title + '</div></div></div></div></div>' +
+            '<div class="inline-block class-type"><span class="' + (done ? 'custom-color-4' : '') + '">' + (done ? '已完成' : '未开始') + '</span></div>' +
+            '<div class="inline-block operation"><a class="normal" href="javascript:;" id="D582studyBtn-' + it.rid + '" data-resource-id="' + it.rid + '" data-section-type="' + it.type + '"><div class="btn small">' + (done ? '重新学习' : '开始学习') + '</div></a></div></div>';
+        });
+        html += '</div></li></ul>';
+      }
+    });
+    app.innerHTML = html + '</div></section></div></div>';
+    // 站点 beginStudy：window.open 新标签页打开（脚本改为同标签页队列推进）
+    app.addEventListener('click', function (e) {
+      var a = e.target.closest('a[data-resource-id][data-section-type]');
+      if (!a) return;
+      var type = Number(a.getAttribute('data-section-type'));
+      var hash = type === 16 ? '#/study/subject/detail/to-subject/' + a.getAttribute('data-resource-id') + '/' + sid : '#/study/course/detail/subject-course/' + a.getAttribute('data-resource-id') + '/6/' + sid;
+      site.catalogClicks = (site.catalogClicks || 0) + 1;
+      if (!site.silentClicks) window.open(hash, '_blank');
+    });
+  }
+
+  /* ---------------- 考试页 ---------------- */
+  var LETTERS = 'ABCD';
+  // drizzle 渲染时给组件内元素 id 加组件前缀：radio-0 → D697radio-0，并同步改写 for（与另存页面一致）
+  function withIds(html, p) {
+    return html.replace(/\b(id|for)="((?:radio|check|answer|item)[-\w]*)"/g, function (m, a, x) { return a + '="' + p + x + '"'; });
+  }
+  var QUESTIONS = [
+    { type: 'choise', stem: '对关键词“短信”进行扩展时，检索式表达合理的是（ ）', options: ['(消息 OR 短信 OR 信息 OR 彩信 OR 简讯 OR SMS OR MMS)', '(消息 OR 短信 OR 信息 OR 彩信 OR 简讯) AND (SMS OR MMS)', '(消息 AND 短信 AND 信息 AND 彩信 AND 简讯 AND SMS AND MMS)', '(消息 AND 短信 AND 信息 AND 彩信 AND 简讯) OR (SMS AND MMS)'] },
+    { type: 'choise', multi: true, stem: '下列属于专利类型的有（ ）', options: ['发明专利', '实用新型专利', '外观设计专利', '商业秘密'] },
+    { type: 'judgement', stem: '集团将商客客户分为规模型商客和小微型商客两类进行分层管理。' },
+    { type: 'line', stem: '将下列专利类型与其保护对象连线', items: ['发明专利', '实用新型', '外观设计'], matchs: ['产品/方法的新技术方案', '产品形状构造的新技术方案', '富有美感的新设计'] },
+    { type: 'question-answer', stem: '简述专利“三性”的内涵。' },
+    { type: 'sentence-completion', stem: '我国专利法规定的发明专利保护期为____年。' },
+    { type: 'sorting', stem: '将下列步骤按专利申请流程排序', options: ['提交申请', '形式审查', '实质审查', '授权公告'] },
+    { type: 'reading-comprehension', stem: '阅读下列材料，回答问题。', subs: [
+      { type: 'judgement', stem: '材料中提到的制度于2021年施行。' },
+      { type: 'choise', stem: '根据材料，下列说法正确的是（ ）', options: ['甲', '乙', '丙', '丁'] },
+    ] },
+  ];
+  function questionHtml(q, p, key) {
+    var h = '<div class="choise' + (q.type === 'choise' ? ' preview-content' : '') + '" data-q="' + key + '"><div data-region="content"><div class="question"><span><a class="normal" name="question-' + key + '">' + q.no + '、</a></span>' + q.stem + '</div></div><div class="options" data-region="options">';
+    if (q.type === 'choise') {
+      h += '<div class="answer"><div class="preview-list"><dl>';
+      q.options.forEach(function (o, i) {
+        var kind = q.multi ? ['checkbox', 'check'] : ['radio', 'radio'];
+        h += '<dd id="item-' + i + '"><div class="' + kind[0] + ' m-right"><input type="' + kind[0] + '" name="value-' + key + '" id="' + kind[1] + '-' + i + '" value="' + i + '"><label for="' + kind[1] + '-' + i + '"></label></div>' +
+          '<label for="answer-item-' + i + '"><span class="pull-left option-num">' + LETTERS[i] + '.</span><div class="answer-options m-left">' + o + '</div></label></dd>';
+      });
+      h += '</dl></div></div>';
+    } else if (q.type === 'judgement') {
+      h += '<div class="answer"><div class="preview-list"><dl><dd><div class="radio"><input type="radio" name="value-' + key + '" value="1" id="check-0"><label for="check-0"></label></div><span class="m-right">正确</span><div class="radio"><input type="radio" name="value-' + key + '" value="0" id="check-1"><label for="check-1"></label></div><span>错误</span></dd></dl></div></div>';
+    } else if (q.type === 'line') {
+      h += '<div class="answer line"><div class="row"><div class="col-sm-6"><ul>' + q.items.map(function (x, i) { return '<li><div class="inline-block"><label class="no-margin" for="answer-item-' + i + '">' + LETTERS[i] + '.' + x + '</label></div></li>'; }).join('') + '</ul></div><div class="col-sm-6"><ul>' + q.matchs.map(function (x, i) { return '<li><div class="inline-block"><label class="no-margin" for="answer-item-' + i + '">' + LETTERS[i] + '.' + x + '</label></div></li>'; }).join('') + '</ul></div></div></div>';
+    } else if (q.type === 'question-answer') {
+      h += '<form class="vertical"><div class="m-top"><textarea class="input w-full" id="answer" name="value" rows="2" placeholder="请输入答案"></textarea></div></form>';
+    } else if (q.type === 'sentence-completion') {
+      h += '<form class="vertical"><div class="m-top"><input class="input w-full" id="answer" name="value" placeholder="请输入答案"></div></form>';
+    } else if (q.type === 'sorting') {
+      h += '<div class="answer"><div class="preview-list"><dl>' + q.options.map(function (o, i) { return '<dd id="item-' + i + '"><label for="answer-item-' + i + '"><span class="option-num">' + (i + 1) + '.</span><div class="answer-options m-left">' + o + '</div></label></dd>'; }).join('') + '</dl></div></div>';
+    } else if (q.type === 'reading-comprehension') {
+      h += '<div class="m-bottom reading-comprehension-view">' + q.subs.map(function (s, i) { return '<div data-dynamic-key="sub-' + i + '"' + (s.type !== 'judgement' ? ' data-current="exam/exam/question/types/answer/' + s.type + '"' : '') + '>' + questionHtml(Object.assign({ no: q.no + '-' + (i + 1) }, s), p + 's' + i + '-', key + 's' + i) + '</div>'; }).join('') + '</div>';
+    }
+    return h + '</div></div>';
+  }
+  function renderExam() {
+    document.body.classList.add('answer-paper-wrapper-anti-cheating');
+    app.innerHTML = '<div class="achievement-head"><ul><li><div class="title" oncopy="return false;" oncut="return false;" onpaste="return false">正在作答: 测试试卷</div></li></ul>' +
+      '<div id="D376leave-notice" oncopy="return false;" oncut="return false;" onpaste="return false"><ul><li>已切屏次数：<span id="D376lowerSwitchTimes">0</span></li></ul></div></div>' +
+      '<div class="achievement-main"><div class="main-content" style="position: relative"><div class="main-padding-content"><div class="preview-content" id="paper"></div></div></div></div>';
+    var paper = document.getElementById('paper');
+    var no = 0;
+    // 两段渲染：先出题干容器，300ms 后才出选项——模拟站点分区域渲染
+    QUESTIONS.forEach(function (q, idx) {
+      no++;
+      q.no = String(no);
+      var item = document.createElement('div');
+      item.className = 'question-type-item';
+      item.setAttribute('data-dynamic-key', 'q' + idx);
+      item.setAttribute('data-current', 'exam/exam/question/types/answer/' + q.type);
+      item.innerHTML = '<div class="choise' + (q.type === 'choise' ? ' preview-content' : '') + '" data-q="q' + idx + '"><div data-region="content"><div class="question"><span><a class="normal" name="question-q' + idx + '">' + q.no + '、</a></span>' + q.stem + '</div></div><div class="options" data-region="options"></div></div>';
+      paper.appendChild(item);
+    });
+    setTimeout(function () {
+      QUESTIONS.forEach(function (q, idx) {
+        var box = paper.children[idx].querySelector('.choise');
+        box.outerHTML = withIds(questionHtml(Object.assign({}, q), '', 'q' + idx), 'D' + (700 + idx)); // 形如 D697radio-0（无连字符）
+      });
+    }, 300);
+    // 禁复制/右键：documentElement 上的内联处理器（disableContentMenu）
+    var block = function (e) { e.preventDefault(); e.returnValue = false; site.clipBlocked++; return false; };
+    document.documentElement.oncontextmenu = block;
+    document.documentElement.oncopy = block;
+    document.documentElement.oncut = block;
+    document.documentElement.onpaste = block;
+    // 切屏计数：window blur（switchScreen）
+    var ALLOW = 3;
+    function lowerSwitchTimes() {
+      site.switchTimes++;
+      var el = document.getElementById('D376lowerSwitchTimes');
+      if (el) el.textContent = String(site.switchTimes);
+      if (site.switchTimes > ALLOW) site.forceSubmitted = true;
+    }
+    window.addEventListener('blur', lowerSwitchTimes);
+    // watchPluginWindowOpen：窗口宽度差 >240 或比基线宽 160 记切屏，进入页面时同步执行一次
+    var baseline = window.outerWidth - window.innerWidth;
+    var pending = 0;
+    function check() {
+      var e = window.outerWidth - window.innerWidth;
+      if (e > 240 || e - baseline > 160) { clearTimeout(pending); pending = setTimeout(lowerSwitchTimes, 300); }
+    }
+    window.addEventListener('resize', check);
+    check();
+    // drizzle 的事件委托：click radio-* / check-*
+    app.addEventListener('click', function (e) {
+      var m = /^D\d+(radio|check)-(\d+)$/.exec(e.target.id || '');
+      if (!m) return;
+      var box = e.target.closest('.choise');
+      site.answers[box.getAttribute('data-q')] = e.target.value;
+    });
+    app.addEventListener('input', function (e) { if (e.target.id && /answer$/.test(e.target.id)) site.answers[e.target.closest('.choise').getAttribute('data-q')] = e.target.value; });
+    startDisableDevtool({ clearIntervalWhenDevOpenTrigger: true, ondevtoolopen: function () { site.closeWindowCalls++; } });
+  }
+
+  function render() {
+    var h = location.hash;
+    var m;
+    if ((m = h.match(/^#\/study\/course\/detail\/subject-course\/([0-9a-f-]+)\/6\/([0-9a-f-]+)/))) return renderCourse(m[1]);
+    if ((m = h.match(/^#\/study\/subject\/detail\/(?:to-subject\/)?([0-9a-f-]+)/)) && CATALOGS[m[1]]) return renderCatalog(m[1]);
+    if (/^#\/exam\//.test(h)) return renderExam();
+    if (/^#\/study\/errors\//.test(h)) { app.textContent = '异常提示页'; return; }
+    app.textContent = '首页';
+  }
+  render();
+})();
+</script>
+</body>
+</html>

@@ -161,6 +161,8 @@ bitsflow 的 Reality 节点从公司网络测出来延迟最低，**各时段约
 
 代价是节点变更最多延迟一天才被自动拉取。手动改了 Sub-Store 之后想立即生效，在 daed 面板里点一次订阅更新即可。
 
+验证分流时注意时间点：重载后的头几十秒内，从路由器本机发起的请求可能还没按域名规则分流（2026-12-04、12-06 两次实测：AI 域名短暂走了 `proxy`，一分钟后恢复走 `ai`）。等一分钟以后再测，并以 LAN 客户端的结果为准。
+
 ### 调整日常流量的候选
 
 组与订阅的 id 用 `{ groups { id name } subscriptions { id tag } }` 查询（目前两台的组 id 相同：`proxy`=1、`tailscale-ctrl`=3、`ai`=6）。改动之后要执行 `mutation { run(dry: false) }` 才生效，会触发一次 reload。
@@ -179,7 +181,7 @@ bitsflow 的 Reality 节点从公司网络测出来延迟最低，**各时段约
 
 ### 源头文件与工具
 
-- 路由器上的 `/etc/openwrt-dns-daed.conf` 与 `/etc/openwrt-dns-daed.d/routing-extra.dae` 已同步到本方案（`DAED_GROUP_PREMIUM="ai"`、`PREMIUM_GEOSITES` 含 AI 分类、`NODE_ENDPOINTS` 去掉 nosla 并加入 lightlayer-zh）。改之前的副本带 `.bak-20261125` 后缀。2026-12-04 老 lightlayer 退役时，两台的 `NODE_ENDPOINTS`、`routing-extra.dae` 与线上 Routing 又同步去掉了它的 hy2 固定口、跳跃段和 Reality 443 条目，并删除了它的 `/32 mtu 1280` 主机路由（`vpsmtu3`）；改之前的副本在各机 `/root/retire-lightlayer-20261204-1930/`。
+- 路由器上的 `/etc/openwrt-dns-daed.conf` 与 `/etc/openwrt-dns-daed.d/routing-extra.dae` 已同步到本方案（`DAED_GROUP_PREMIUM="ai"`、`PREMIUM_GEOSITES` 含 AI 分类、`NODE_ENDPOINTS` 去掉 nosla 并加入 lightlayer-zh）。改之前的副本带 `.bak-20261125` 后缀。2026-12-04 老 lightlayer 退役时，两台的 `NODE_ENDPOINTS`、`routing-extra.dae` 与线上 Routing 又同步去掉了它的 hy2 固定口、跳跃段和 Reality 443 条目，并删除了它的 `/32 mtu 1280` 主机路由（`vpsmtu3`）；改之前的副本在各机 `/root/retire-lightlayer-20261204-1930/`。2026-12-06 又删掉了随 nosla 退役而失效的 `relay.haoqi90.top` 直连条目（`DIRECT_INTERNAL_DOMAINS` 里的一项，以及 Routing「内部/私有域名直连」块里的 `full:` 行；它的 DNS 记录同日删除）；改之前的副本在各机 `/root/retire-nosla-relay-20261206/`。
 - 生成脚本会把 `routing-extra.dae` 插在 AI 规则块**之前**，所以文件里的 Google 规则显式排除了 AI 分类，保证无论顺序如何这些域名都落到 `ai`。线上生效的 Routing 文本是手工调整过顺序的版本，以线上文本为准；`install` 重新生成的片段只作为起点。
 - 变更通过 daed 的 GraphQL 接口完成（`http://<路由器>:2023/graphql`），不直接改 `wing.db`。本次使用的脚本与备份在运维机上 `~/router-work-20261125/`、`~/router-backups-20261125/`（含凭据，不要外传）。
 
