@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         网大助手 (Wangda Helper)
 // @namespace    jelinenaro/wangda-helper
-// @version      1.2.0
+// @version      1.2.1
 // @description  中国移动网上人才发展中心（网大）辅助：课程/专题自动连播（跨页面队列、断点续学、卡死自愈、自动点"继续学习"、已完成章节自动跳过）、倍速/静音对已学完的课程同样生效、考试全题型一键复制（含判断题）、解除 DevTools 禁用与"停靠 DevTools 记切屏"、恢复右键/复制/选中。由 course-present.js 与 exam-present.js 合并重构而来。
 // @author       jelinenaro
 // @match        *://wangda.chinamobile.com/*
@@ -52,6 +52,8 @@
  *    连续学习一段时间会弹"是否继续"并暂停视频（时长取"防跳课"规则的 pauseTime，无规则时为 1 小时，
  *    鼠标移动会重新计时；#keep-on-learn 继续并续播）；文档课件站点自带自动滚动，到底后停留 ≥11s 自动下一节。
  *    沿用旧脚本默认静音自动播放；菜单里可关闭"静音播放"——被浏览器自动播放策略拒绝时退回静音。
+ *    播放器按钮上的倍速显示（「倍速」/ 1.5x 与菜单里的勾选）是 video.js 在 ratechange 里更新的：引擎把那次事件
+ *    对播放器隐身之后，由 syncRateUi 照它的写法把显示同步成实际倍速。
  * 5. 章节状态：dl.required 的 dd 里 <span> 为"已完成"。旧脚本：当前课件已完成 → 视频在播就拖到结尾、
  *    不在播就点下一个 dl；全部完成时发通知并留在页面（此后倍速 / 静音也不再执行）。
  *    本脚本默认同样"已完成就切到下一个未完成章节"（菜单可关，关掉后只在播完后才切换）；课程全部完成、
@@ -61,7 +63,8 @@
  *    在个别环境下静默失败），最后 execCommand('copy')。诊断信息同时显示在页面对话框里，不依赖剪贴板。
  *
  * 对站点的写入：除播放控制外，applyRate 会把所选倍速写进站点自己的 localStorage 键
- * cache-doubling-speed（站点用它记忆倍速）。不构造、不修改发给服务端的任何学习进度数据。
+ * cache-doubling-speed（站点用它记忆倍速），并同步播放器界面上的倍速显示（只改显示）。不构造、不修改发给服务端的
+ * 任何学习进度数据。
  */
 
 (function () {
@@ -74,7 +77,7 @@
   const HOST = String(location.hostname || '');
   const IS_WANGDA = /(^|\.)wangda\.chinamobile\.com$/.test(HOST);
   const IS_TOP = (() => { try { return W.top === W.self; } catch (e) { return false; } })();
-  const VERSION = '1.2.0';
+  const VERSION = '1.2.1';
 
   // 原生引用抢救：必须在任何覆盖之前
   const NAT = {
@@ -300,11 +303,15 @@
     } catch (e) { dbg('窗口尺寸伪装失败', e); }
   }
 
-  // 倍速保护：引擎设定的倍速触发的 ratechange 不再传给站点播放器（其 ratechange 处理器会把非基准倍速回退）
+  // 倍速保护：引擎设定的倍速触发的 ratechange 不再传给站点播放器（其 ratechange 处理器会把非基准倍速回退）。
+  // 隐身的是所有"速率 == 设置倍速"的 ratechange（例如用户在站点菜单里选了同一个倍速），而 video.js 靠这个事件更新
+  // 按钮上的倍速显示——所以隐身的同时替它同步一次，显示不会停在旧值上等到引擎的下一个周期
   on(DOC, 'ratechange', function (e) {
     if (!state.rateGuard) return;
     const t = e.target;
-    if (t && (t.tagName === 'VIDEO' || t.tagName === 'AUDIO') && Math.abs(t.playbackRate - cfg.rate) < 0.01) e.stopPropagation();
+    if (!t || (t.tagName !== 'VIDEO' && t.tagName !== 'AUDIO') || Math.abs(t.playbackRate - cfg.rate) >= 0.01) return;
+    e.stopPropagation();
+    try { if (course.active && !course.frozen) course.syncRateUi(t); } catch (err) { dbg('同步播放器倍速显示失败', err); }
   }, true);
 
   // 媒体事件 → 引擎即时响应（后台标签页定时器会被节流，事件不受影响）
@@ -709,6 +716,13 @@
   };
 
   const isAv = (media) => !!media && (media.kind === 'video' || media.kind === 'audio');
+  // 媒体元素所在的播放器根节点（另存页里 video 与 .vjs-control-bar 同在 .video-js 容器内）；找不到时退到整个文档
+  const playerOf = (el) => (el && el.closest ? el.closest('.video-js') || el.closest('.player-content') : null) || DOC;
+  // 播放器界面上显示的倍速（按钮上的「倍速」/ 1.5x）；页面上没有倍速按钮时为 null
+  const rateUiText = (el) => {
+    const label = playerOf(el).querySelector('.vjs-playback-rate .vjs-playback-rate-value');
+    return label ? label.textContent : null;
+  };
 
   function pickItems(items, includeElective) {
     return items.filter((it) => !it.done && (it.type === TYPE_COURSE || it.type === TYPE_SUBJECT) && (includeElective || !it.elective));
@@ -918,6 +932,28 @@
         if (Math.abs(el.playbackRate - cfg.rate) > 0.01) el.playbackRate = cfg.rate;
       } catch (e) { dbg('设置倍速/静音失败', e); }
       try { if (W.localStorage.getItem('cache-doubling-speed') !== String(cfg.rate)) W.localStorage.setItem('cache-doubling-speed', String(cfg.rate)); } catch (e) { /* ignore */ }
+      try { this.syncRateUi(el); } catch (e) { dbg('同步播放器倍速显示失败', e); }
+    },
+    // 播放器界面上的倍速显示跟着实际倍速走。video.js 的标签（"1.5x"）和菜单项勾选都挂在 ratechange 上，而引擎设定的
+    // 那次事件已被上面的倍速保护对播放器隐身，所以照 video.js 的写法自己更新：标签 = 速率 + "x"（站点把 1 倍速显示成
+    // 「倍速」），菜单项按速率勾选（vjs-selected / aria-checked / 读屏文字）。站点菜单里没有的速率（2x / 3x）一项都不勾
+    syncRateUi(el) {
+      let rate;
+      try { rate = el.playbackRate; } catch (e) { return; }
+      if (!(rate > 0)) return;
+      const text = Math.abs(rate - 1) < 0.01 ? '倍速' : `${rate}x`;
+      playerOf(el).querySelectorAll('.vjs-playback-rate').forEach((btn) => {
+        const label = btn.querySelector('.vjs-playback-rate-value');
+        if (label && label.textContent !== text) label.textContent = text;
+        btn.querySelectorAll('.vjs-menu-item').forEach((item) => {
+          const on = Math.abs(parseFloat(item.textContent) - rate) < 0.01;
+          const want = on ? ', selected' : '';
+          if (item.classList.contains('vjs-selected') !== on) item.classList.toggle('vjs-selected', on);
+          if (item.getAttribute('aria-checked') !== String(on)) item.setAttribute('aria-checked', String(on));
+          const ct = item.querySelector('.vjs-control-text');
+          if (ct && ct.textContent !== want) ct.textContent = want;
+        });
+      });
     },
     // 关闭"静音播放"时按设置原样播放；被浏览器自动播放策略拒绝（页面还没有用户手势）再退回静音，每个页面只退一次。
     // 退回后不再强制静音，用户在播放器上取消静音即可有声。
@@ -1529,7 +1565,7 @@
       Object.assign(out, {
         引擎: { 运行中: course.active, 自动学习已结束: course.done, 结束原因: course.doneReason, 已暂停: course.paused, 队列模式: course.inQueue, 等待刷新: course.frozen, 本页推过播放: course.played, 空目录轮数: course.emptyTicks, 当前章节: cur ? cur.title : '' },
         章节: secs.slice(0, 15).map((x) => `${x.i + 1}. ${x.finished ? '[已完成] ' : ''}${x.title}`),
-        播放器: media ? Object.assign({ 类型: media.kind }, el ? { 倍速: el.playbackRate, 静音: el.muted, 暂停: el.paused, 已播完: el.ended, 进度: `${fmt(el.currentTime)}/${fmt(el.duration)}`, readyState: el.readyState, networkState: el.networkState, error: el.error ? el.error.code : null } : {}) : '未找到',
+        播放器: media ? Object.assign({ 类型: media.kind }, el ? { 倍速: el.playbackRate, 界面倍速: rateUiText(el) || '无倍速按钮', 静音: el.muted, 暂停: el.paused, 已播完: el.ended, 进度: `${fmt(el.currentTime)}/${fmt(el.duration)}`, readyState: el.readyState, networkState: el.networkState, error: el.error ? el.error.code : null } : {}) : '未找到',
         面板: (() => { const h = DOC.getElementById('wdh-ui'); const p = h && h.shadowRoot && h.shadowRoot.querySelector('#panel'); return p ? p.textContent : '(无)'; })(),
         队列: (() => { const q = queue.data || queue.load(); return q ? `${q.state} 第 ${(q.index || 0) + 1}/${q.items.length} 项` : '无'; })(),
         最近日志: LOG_RING.slice(-25),

@@ -261,9 +261,30 @@
       var v = makeMockVideo({ mode: mode, dur: s.dur || 3 });
       currentVideo = v;
       player.appendChild(v);
-      // 站点 view-video 的 ratechange：非基准倍速回退（3x 除外）
+      // video.js PlaybackRateMenuButton 渲染出的 DOM（结构取自另存的真实页面）。站点的 playbackRates 是 ["1.0","1.2","1.5"]，
+      // video.js 倒序加入菜单、建菜单时勾着 1.0x；标签初始的「倍速」是站点 afterRender 写的
+      player.insertAdjacentHTML('beforeend', '<div class="vjs-control-bar"><div class="vjs-playback-rate vjs-menu-button vjs-menu-button-popup vjs-control vjs-button" tabindex="0" role="menuitem" aria-live="polite" title="" aria-disabled="false" aria-expanded="false" aria-haspopup="true"><div class="vjs-menu" role="presentation"><ul class="vjs-menu-content" role="menu">' +
+        ['1.5', '1.2', '1.0'].map(function (r) { var on = Number(r) === 1; return '<li class="vjs-menu-item' + (on ? ' vjs-selected' : '') + '" tabindex="-1" role="menuitemcheckbox" aria-live="polite" aria-disabled="false" aria-checked="' + on + '">' + r + 'x<span class="vjs-control-text">' + (on ? ', selected' : '') + '</span></li>'; }).join('') +
+        '</ul></div><span class="vjs-control-text">播放码率</span><div class="vjs-playback-rate-value" style="line-height: 3em; font-size: 1em;">倍速</div></div></div>');
+      var rateLabel = player.querySelector('.vjs-playback-rate-value');
+      var rateItems = [].slice.call(player.querySelectorAll('.vjs-playback-rate .vjs-menu-item'));
+      // video.js：标签（updateLabel）与菜单勾选（PlaybackRateMenuItem.update）都挂在 ratechange 上
       v.addEventListener('ratechange', function () {
-        if (v.playbackRate !== BACK_RATE && v.playbackRate !== 3) v.playbackRate = BACK_RATE;
+        rateLabel.textContent = v.playbackRate + 'x';
+        rateItems.forEach(function (li) {
+          var on = parseFloat(li.textContent) === v.playbackRate;
+          li.classList.toggle('vjs-selected', on);
+          li.setAttribute('aria-checked', String(on));
+          li.querySelector('.vjs-control-text').textContent = on ? ', selected' : '';
+        });
+      });
+      // 站点 view-video：菜单项点击记下 g；ratechange 里 g → setRateCmu(g)，否则非基准倍速回退（3x 除外）；1 倍速显示「倍速」
+      var backRate = BACK_RATE, pendingPick = 0; // backRate 初值 = 此前在站点菜单里选过 1.5x
+      rateItems.forEach(function (li) { li.addEventListener('click', function () { pendingPick = parseFloat(li.innerHTML); v.playbackRate = pendingPick; }); });
+      v.addEventListener('ratechange', function () {
+        if (pendingPick) { backRate = pendingPick; pendingPick = 0; }
+        else if (v.playbackRate !== backRate && v.playbackRate !== 3 && backRate) v.playbackRate = backRate;
+        if (v.playbackRate === 1) rateLabel.textContent = '倍速';
         localStorage.setItem('cache-doubling-speed', String(v.playbackRate));
       });
       // 站点 a.video.ended：提交进度后 nextSection

@@ -8,6 +8,8 @@ import path from 'node:path';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const userjs = readFileSync(path.join(root, 'wangda-helper.user.js'), 'utf8');
+// 期望的版本号取自脚本头的 @version：升版本时不用再改断言
+const VERSION = (userjs.match(/^\/\/ @version\s+(\S+)/m) || [])[1];
 const site = readFileSync(path.join(root, 'demo', 'site.html'), 'utf8');
 const ORIGIN = 'https://wangda.chinamobile.com';
 const ID = {
@@ -105,6 +107,54 @@ async function waitQueueDone(page, rootHash, timeout) {
   await page.waitForFunction((h) => location.hash === h && localStorage.getItem('gm:studyQueue') === null, rootHash, { timeout, polling: 300 });
 }
 
+// 播放器界面上的倍速显示：按钮标签 + 各菜单项（速率 / 是否勾选 / aria-checked / 读屏文字）。
+// 页面内的快照函数以字符串形式保存，"点击后立刻抓取"的场景要把它随 evaluate 带进页面
+const snapSrc = `(function (s) {
+  const btn = document.querySelector(s + ' .vjs-playback-rate');
+  if (!btn) return null;
+  return {
+    label: btn.querySelector('.vjs-playback-rate-value').textContent,
+    items: [...btn.querySelectorAll('.vjs-menu-item')].map((li) => parseFloat(li.textContent) + (li.classList.contains('vjs-selected') ? '✓' : '') + '/' + li.getAttribute('aria-checked') + '/' + li.querySelector('.vjs-control-text').textContent),
+  };
+})`;
+const rateUi = (page, sel = '.video-js') => page.evaluate(([src, s]) => (0, window.eval)('(' + src + ')')(s), [snapSrc, sel]);
+// 期望的显示：标签 + 勾选的那一项（站点菜单里没有的速率一项都不勾）
+const UI = (label, ticked) => ({ label, items: ['1.5', '1.2', '1'].map((r) => `${r}${r === ticked ? '✓/true/, selected' : '/false/'}`) });
+const sameUi = (a, b) => !!a && a.label === b.label && a.items.join('|') === b.items.join('|');
+// 在站点菜单里点一项，抓当时的"实际倍速 + 界面显示"。引擎每 2 秒把倍速改回设置值，这一拍落在抓取之前就重点一次
+// （i：菜单项序号 1=1.5x 2=1.2x 3=1.0x；want：点了之后应有的瞬时倍速）
+async function pickAndSample(page, i, want) {
+  for (let n = 0; n < 8; n++) {
+    const s = await page.evaluate(([src, idx]) => new Promise((resolve) => {
+      document.querySelectorAll('.video-js .vjs-playback-rate .vjs-menu-item')[idx - 1].click();
+      setTimeout(() => { // 复刻页的 ratechange 由 setTimeout(0) 派发：这一拍之后 video.js 与站点都已处理完
+        resolve({ rate: document.querySelector('video').playbackRate, ui: (0, window.eval)('(' + src + ')')('.video-js') });
+      }, 0);
+    }), [snapSrc, i]);
+    if (s.rate === want) return s;
+  }
+  throw new Error(`站点菜单点击后的瞬时状态抓不到（期望倍速 ${want}）`);
+}
+// 在站点菜单里先选 1.2x，趁引擎还没改回马上再选 1.5x（= 脚本的设置），抓第二次点击后的显示：
+// 这次的 ratechange 同样被脚本隐身，显示应当立刻跟上，而不是等引擎的下一个周期
+async function pickTwice(page) {
+  for (let n = 0; n < 8; n++) {
+    const s = await page.evaluate((src) => new Promise((resolve) => {
+      const snap = (0, window.eval)('(' + src + ')');
+      const items = document.querySelectorAll('.video-js .vjs-playback-rate .vjs-menu-item');
+      const tick = () => new Promise((r) => setTimeout(r, 0));
+      (async () => {
+        items[1].click(); await tick();
+        const a = { rate: document.querySelector('video').playbackRate, ui: snap('.video-js') };
+        items[0].click(); await tick();
+        resolve({ a, b: { rate: document.querySelector('video').playbackRate, ui: snap('.video-js') } });
+      })();
+    }), snapSrc);
+    if (s.a.rate === 1.2) return s;
+  }
+  throw new Error('站点菜单连选两次的瞬时状态抓不到');
+}
+
 /* ================= S1 课程详情页：自动连播 / 出错刷新重试 / 文档课件 / 完成 ================= */
 async function s1(browser, inject) {
   const b = bag();
@@ -121,6 +171,7 @@ async function s1(browser, inject) {
   const early = await page.evaluate(() => { const v = document.querySelector('video'); return { rate: v.playbackRate, muted: v.muted, paused: v.paused, title: document.title }; });
   check('进入课程页即静音自动播放', early.paused === false && early.muted === true, JSON.stringify(early));
   check('默认倍速 1.5x 生效', early.rate === 1.5);
+  check('播放器按钮同步显示 1.5x（菜单勾选移到 1.5x）', sameUi(await rateUi(page), UI('1.5x', '1.5')), JSON.stringify(await rateUi(page)));
   check('面板出现', (await panelText(page)).includes('1/3'));
   check('标题加 ▶️ 标记', /^▶️\[1\/3\] /.test(early.title), early.title);
   check('调试日志无异常（pageerror=0）', b.errors.length === 0, b.errors.join(' | '));
@@ -151,6 +202,7 @@ async function s2(browser) {
   // 站点会把非基准(1.5x)倍速回退：若 ratechange 没被拦下，这里读到的是 1.5
   check('2x 倍速不被站点回退', st.rate === 2, JSON.stringify(st));
   check('所选倍速写入站点的 cache-doubling-speed', st.cache === '2', String(st.cache));
+  check('播放器按钮同步显示 2x（站点菜单里没有 2x：一项都不勾）', sameUi(await rateUi(page), UI('2x')), JSON.stringify(await rateUi(page)));
   // 触发与读取必须在同一次 evaluate 里：脚本靠 MutationObserver 响应，两次 evaluate 之间视频已被续播
   const pausedAt = await page.evaluate(() => { window.__t0 = performance.now(); window.__site.showRestPrompt(); return document.querySelector('video').paused; });
   await page.waitForFunction(() => { const a = document.querySelector('.page-alert'); return a && getComputedStyle(a).display === 'none' && !document.querySelector('video').paused; }, null, { timeout: 8000 });
@@ -408,6 +460,7 @@ async function s9(browser) {
   check('自动播放关闭：不播放视频', (await page.evaluate(() => window.__site.plays)) === 0);
   const pre = await page.evaluate(() => { const v = document.querySelector('video'); return { muted: v.muted, rate: v.playbackRate }; });
   check('自动播放关闭：倍速 / 静音设置仍然作用于播放器（只是不替用户点播放）', pre.muted === true && pre.rate === 1.5, JSON.stringify(pre));
+  check('自动播放关闭：播放器按钮同样显示 1.5x', sameUi(await rateUi(page), UI('1.5x', '1.5')), JSON.stringify(await rateUi(page)));
   check('自动播放关闭：面板提示"继续脚本"', (await panelText(page)).includes('继续脚本'), await panelText(page));
   await clickAct(page, 'toggle');
   await page.waitForFunction(() => { const v = document.querySelector('video'); return v && !v.paused; }, null, { timeout: 8000 });
@@ -663,6 +716,7 @@ async function s14(browser) {
     await playing(page);
     const st3 = await videoState(page);
     check('面板「⏭ 下一节」：切到下一节并按设置播放', st3.opens === 2 && st3.sec === 0 && st3.rate === 2 && st3.paused === false, JSON.stringify(st3));
+    check('已学完的课程：切节后新播放器的按钮同样显示 2x', sameUi(await rateUi(page), UI('2x')), JSON.stringify(await rateUi(page)));
     check('全程无未捕获异常', b.errors.length === 0, b.errors.join(' | '));
     await ctx.close();
   }
@@ -752,24 +806,35 @@ const savedPage = ({ resting = false } = {}) => savedHtml
   .replace(/<source\b[^>]*>/gi, (m) => (resting ? m.replace(/src="[^"]*"/, 'src="/__missing.webm"').replace(/type="[^"]*"/, '') : ''))
   .replace('</head>', '<style>.page-alert{display:none}</style></head>'); // 站点样式表里的同一条规则（样式文件没有放进 references）
 
-async function openSaved(browser, { settings = {}, unfinished = false, videoB64 = '', resting = false } = {}) {
+async function openSaved(browser, { settings = {}, unfinished = false, videoB64 = '', resting = false, inject = true } = {}) {
   const b = bag();
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   await ctx.route('**/*', (r) => (r.request().isNavigationRequest() && !r.request().frame().parentFrame()
     ? r.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: savedPage({ resting }) })
     : r.abort()));
   let init = Object.entries(settings).map(([k, v]) => `try { localStorage.setItem('gm:${k}', ${JSON.stringify(JSON.stringify(v))}); } catch (e) {}\n`).join('');
-  init += savedFeed(videoB64, unfinished) + gmShim + userjs;
+  init += savedFeed(videoB64, unfinished) + (inject ? gmShim + userjs : '');
   await ctx.addInitScript(init);
   const page = await open(ctx, b, SAVED_HASH);
   return { b, ctx, page };
 }
 
-async function s15(browser) {
+async function s15(browser, inject) {
   if (!savedHtml) { console.log('  （references/course-detail.saved.html 不存在，跳过）'); return; }
   const videoB64 = await makeSampleVideo(browser);
   const savedPlaying = (page) => page.waitForFunction(() => { const v = document.querySelector('.player-content video'); return v && !v.paused; }, null, { timeout: 10000 });
   const savedVideo = (page) => page.evaluate(() => { const v = document.querySelector('.player-content video'); return { rate: v.playbackRate, muted: v.muted, paused: v.paused, rs: v.readyState, ns: v.networkState, err: v.error && v.error.code, ct: v.currentTime }; });
+
+  if (!inject) { // 对照：另存页里的倍速按钮是 video.js 渲染的真实 DOM，另存时 1 倍速
+    const { b, ctx, page } = await openSaved(browser, { videoB64, inject: false });
+    await sleep(1500);
+    const v = await savedVideo(page);
+    const ui = await rateUi(page);
+    check('[对照] 真实 DOM：不注入脚本时按钮停在另存时的「倍速」、菜单勾着 1.0x', v.rate === 1 && sameUi(ui, UI('倍速', '1')), JSON.stringify(v) + ' ' + JSON.stringify(ui));
+    check('[对照] 全程无未捕获异常', b.errors.length === 0, b.errors.join(' | '));
+    await ctx.close();
+    return;
+  }
 
   { // ① 另存时的状态：两节都已完成，默认设置
     const { b, ctx, page } = await openSaved(browser, { videoB64 });
@@ -777,12 +842,17 @@ async function s15(browser) {
     await waitPanel(page, '课程已全部完成');
     const v = await savedVideo(page);
     check('真实 DOM：已学完的课程上倍速 1.5x / 静音 / 自动播放照常生效', v.rate === 1.5 && v.muted === true && v.paused === false && v.rs >= 3 && !v.err, JSON.stringify(v));
+    check('真实 DOM：播放器按钮同步显示 1.5x，菜单勾选从 1.0x 移到 1.5x', sameUi(await rateUi(page), UI('1.5x', '1.5')), JSON.stringify(await rateUi(page)));
     check('真实 DOM：加载瞬间播放器是 NETWORK_NO_SOURCE，不会被误判成出错而刷新（video.js 外层容器还带着 vjs-error-display 类）', b.loads.length === 1 && v.ns !== 3 && v.ct > 0, `加载次数=${b.loads.length} ` + JSON.stringify(v));
     await clickMenu(page, '诊断信息');
     await page.waitForFunction(() => window.__gm.clipboard.length > 10, null, { timeout: 5000 });
     const diag = JSON.parse(await page.evaluate(() => window.__gm.clipboard));
-    check('诊断信息：章节目录 2 节（均已完成）+ 播放器实际状态', Array.isArray(diag.章节) && diag.章节.length === 2 && diag.章节.every((x) => x.includes('[已完成]')) && diag.播放器.倍速 === 1.5 && diag.播放器.静音 === true, JSON.stringify(diag.章节) + ' ' + JSON.stringify(diag.播放器));
+    check('诊断信息：章节目录 2 节（均已完成）+ 播放器实际状态（含界面倍速）', Array.isArray(diag.章节) && diag.章节.length === 2 && diag.章节.every((x) => x.includes('[已完成]')) && diag.播放器.倍速 === 1.5 && diag.播放器.界面倍速 === '1.5x' && diag.播放器.静音 === true, JSON.stringify(diag.章节) + ' ' + JSON.stringify(diag.播放器));
     check('诊断信息：钩子全部装上、引擎状态与最近日志齐全，不含 token 类字段', Object.values(diag.钩子).every(Boolean) && diag.引擎.自动学习已结束 === true && diag.最近日志.some((l) => l.includes('自动学习结束')) && /GM垫片/.test(diag.环境) && !/auth_key|access_token|Bearer/i.test(JSON.stringify(diag)), JSON.stringify(diag.钩子) + ' ' + JSON.stringify(diag.最近日志.slice(-2)));
+    await clickMenu(page, '倍速 1x');
+    await page.waitForFunction(() => document.querySelector('.player-content video').playbackRate === 1, null, { timeout: 6000 });
+    const ui1 = await rateUi(page);
+    check('真实 DOM：菜单改回 1x → 按钮显示「倍速」，勾选移回 1.0x', sameUi(ui1, UI('倍速', '1')), JSON.stringify(ui1));
     check('全程无未捕获异常', b.errors.length === 0, b.errors.join(' | '));
     await ctx.close();
   }
@@ -809,6 +879,7 @@ async function s15(browser) {
     await sleep(9500); // 越过 NETWORK_NO_SOURCE 的判定时长：已学完的课程不为它刷新
     const v = await savedVideo(page);
     check('真实 DOM：播放器无源（NETWORK_NO_SOURCE）时倍速 / 静音仍然设上，已学完的课程不刷新页面', v.rate === 1.5 && v.muted === true && v.ns === 3 && b.loads.length === 1 && (await panelText(page)).includes('课程已全部完成'), `加载次数=${b.loads.length} ` + JSON.stringify(v));
+    check('真实 DOM：无源的播放器按钮同样显示 1.5x', sameUi(await rateUi(page), UI('1.5x', '1.5')), JSON.stringify(await rateUi(page)));
     check('全程无未捕获异常', b.errors.length === 0, b.errors.join(' | '));
     await ctx.close();
   }
@@ -948,7 +1019,7 @@ async function s18(browser) {
     const box = await diagBox(page);
     const clip = await readClip(page);
     let parsed = null; try { parsed = JSON.parse(clip); } catch (e) { /* ignore */ }
-    check('菜单「诊断信息」：GM_setClipboard 可用时写进剪贴板，内容是完整的 JSON', !!parsed && parsed.版本 === '1.2.0' && parsed.路由 === 'course' && box.text === clip, String(clip).slice(0, 80));
+    check(`菜单「诊断信息」：GM_setClipboard 可用时写进剪贴板，内容是完整的 JSON（版本 ${VERSION}）`, !!parsed && parsed.版本 === VERSION && parsed.路由 === 'course' && box.text === clip, String(clip).slice(0, 80));
     check('对话框显示同一份内容，带「保存为文件」「复制」「关闭」', !!box && box.buttons.join('|') === '保存为文件|复制|关闭', JSON.stringify(box));
     // 页面内点「复制」：文档有焦点 + 页面剪贴板 API 可用 → 明确成功
     await page.evaluate(() => { window.__gm.clipboard = ''; window.__gm.allowClipboard = true; });
@@ -969,7 +1040,7 @@ async function s18(browser) {
     await clickMenu(page, '诊断信息');
     await page.waitForFunction(() => window.__gm.clipboard.length > 10, null, { timeout: 5000 });
     const clip = await readClip(page);
-    check('GM_setClipboard 静默失败时：菜单「诊断信息」改走页面剪贴板 API，照样写进剪贴板', /"版本": "1.2.0"/.test(clip) && (await diagBox(page)) !== null, clip.slice(0, 60));
+    check('GM_setClipboard 静默失败时：菜单「诊断信息」改走页面剪贴板 API，照样写进剪贴板', clip.includes(`"版本": "${VERSION}"`) && (await diagBox(page)) !== null, clip.slice(0, 60));
     check('全程无未捕获异常', b.errors.length === 0, b.errors.join(' | '));
     await ctx.close();
   }
@@ -997,7 +1068,7 @@ async function s18(browser) {
     await diagShown(page);
     const [download] = await Promise.all([page.waitForEvent('download', { timeout: 5000 }), diagBtn(page, 'save')]);
     const text = readFileSync(await download.path(), 'utf8');
-    check('「保存为文件」：下载出 wangda-helper-diag-日期.json，内容就是诊断信息', /^wangda-helper-diag-\d{4}-\d{2}-\d{2}\.json$/.test(download.suggestedFilename()) && JSON.parse(text).版本 === '1.2.0', download.suggestedFilename());
+    check('「保存为文件」：下载出 wangda-helper-diag-日期.json，内容就是诊断信息', /^wangda-helper-diag-\d{4}-\d{2}-\d{2}\.json$/.test(download.suggestedFilename()) && JSON.parse(text).版本 === VERSION, download.suggestedFilename());
     await page.keyboard.press('Escape');
     await sleep(200);
     check('按 Esc 收起对话框', (await diagBox(page)) === null);
@@ -1051,14 +1122,107 @@ async function s19(browser) {
   }
 }
 
-const SCENARIOS = { s1, s2, s3, s4, s5, s6, s7, s7b, s8, s9, s10, s11, s11b, s12, s13, s14, s15, s16, s17, s18, s19 };
+/* ================= S20 播放器界面上的倍速显示 ================= */
+// 背景：倍速保护把引擎设定的 ratechange 对播放器隐身，video.js 挂在这个事件上的标签 / 菜单勾选就不会更新——
+// 1.2.0 及之前实际按 1.5x 播放时，按钮上仍显示「倍速」（推断：1.2.0 时用户误以为"倍速没生效"就是看到了它）。现在由脚本照 video.js 的写法同步。
+async function s20(browser, inject) {
+  const playing = (page) => page.waitForFunction(() => { const v = document.querySelector('video'); return v && !v.paused; }, null, { timeout: 10000 });
+  const rateIs = (page, r, timeout = 6000) => page.waitForFunction((x) => { const v = document.querySelector('video'); return v && v.playbackRate === x; }, r, { timeout, polling: 100 });
+  const videoRate = (page) => page.evaluate(() => document.querySelector('video').playbackRate);
+  const url = `#/study/course/detail/subject-course/${ID.cL}/6/${SID}`;
+
+  if (!inject) { // 对照：复刻页的播放器界面本身跟着 ratechange 走（与 video.js 一致），断言实验组才有意义
+    const b = bag();
+    const ctx = await newCtx(browser, { inject: false });
+    const page = await open(ctx, b, url);
+    await sleep(600);
+    const ui0 = await rateUi(page);
+    check('[对照] 不注入脚本：播放器 1 倍速，按钮显示「倍速」、菜单勾着 1.0x', (await videoRate(page)) === 1 && sameUi(ui0, UI('倍速', '1')), JSON.stringify(ui0));
+    await page.evaluate(() => { document.querySelector('video').playbackRate = 2; }); // 模拟脚本从外部设倍速：事件照常传给播放器
+    await sleep(600);
+    const ui1 = await rateUi(page);
+    check('[对照] 不注入脚本：外部设的 2x 被站点回退成基准 1.5x，按钮随之显示 1.5x', (await videoRate(page)) === 1.5 && sameUi(ui1, UI('1.5x', '1.5')), JSON.stringify(ui1));
+    const pick = await pickAndSample(page, 2, 1.2); // 复刻页的 ratechange 异步派发：点完等一拍再读按钮
+    check('[对照] 不注入脚本：在站点菜单里选 1.2x 生效，按钮显示 1.2x 并勾选', sameUi(pick.ui, UI('1.2x', '1.2')), JSON.stringify(pick));
+    check('[对照] 全程无未捕获异常', b.errors.length === 0, b.errors.join(' | '));
+    await ctx.close();
+    return;
+  }
+
+  { // ① 默认 1.5x：显示同步；在站点菜单里手动选的倍速 2 秒内被改回，显示跟着回来
+    const b = bag();
+    const ctx = await newCtx(browser, { inject: true });
+    const page = await open(ctx, b, url);
+    await playing(page);
+    await rateIs(page, 1.5);
+    const ui0 = await rateUi(page);
+    check('默认 1.5x：播放器按钮显示 1.5x，菜单勾选移到 1.5x', sameUi(ui0, UI('1.5x', '1.5')), JSON.stringify(ui0));
+    const mid = await pickAndSample(page, 2, 1.2);
+    check('在站点菜单里选 1.2x：先如实显示 1.2x（此刻实际就是 1.2x）', mid.rate === 1.2 && sameUi(mid.ui, UI('1.2x', '1.2')), JSON.stringify(mid));
+    await rateIs(page, 1.5);
+    const ui2 = await rateUi(page);
+    check('脚本按油猴菜单的设置改回 1.5x，按钮与勾选同步回来', sameUi(ui2, UI('1.5x', '1.5')), JSON.stringify(ui2));
+    const twice = await pickTwice(page);
+    check('引擎改回之前马上在站点菜单里选 1.5x（与脚本设置相同）：这次事件同样被隐身，显示立刻跟上', sameUi(twice.a.ui, UI('1.2x', '1.2')) && twice.b.rate === 1.5 && sameUi(twice.b.ui, UI('1.5x', '1.5')), JSON.stringify(twice));
+    check('全程无未捕获异常', b.errors.length === 0, b.errors.join(' | '));
+    await ctx.close();
+  }
+  { // ② 油猴菜单改倍速：1x →「倍速」+ 勾 1.0x；2x → 2x 且一项都不勾
+    const b = bag();
+    const ctx = await newCtx(browser, { inject: true });
+    const page = await open(ctx, b, url);
+    await playing(page);
+    await rateIs(page, 1.5);
+    await clickMenu(page, '倍速 1x');
+    await rateIs(page, 1);
+    const ui1 = await rateUi(page);
+    check('菜单选 1x：按钮显示「倍速」（站点的写法），菜单勾 1.0x', sameUi(ui1, UI('倍速', '1')), JSON.stringify(ui1));
+    await clickMenu(page, '倍速 2x');
+    await rateIs(page, 2);
+    const ui2 = await rateUi(page);
+    check('菜单选 2x：按钮显示 2x，站点菜单里没有 2x 所以一项都不勾', sameUi(ui2, UI('2x')), JSON.stringify(ui2));
+    const mid = await pickAndSample(page, 3, 1);
+    check('在站点菜单里选 1.0x：先如实显示「倍速」并勾 1.0x', mid.rate === 1 && sameUi(mid.ui, UI('倍速', '1')), JSON.stringify(mid));
+    await rateIs(page, 2);
+    const ui3 = await rateUi(page);
+    check('随后被改回 2x，按钮同步回 2x', (await videoRate(page)) === 2 && sameUi(ui3, UI('2x')), JSON.stringify(ui3));
+    check('全程无未捕获异常', b.errors.length === 0, b.errors.join(' | '));
+    await ctx.close();
+  }
+  { // ③ 切到下一节后播放器是新的 DOM（标签重新从「倍速」开始）：新播放器的显示同样同步
+    const b = bag();
+    const ctx = await newCtx(browser, { inject: true, settings: { playbackRate: 2 } });
+    const page = await open(ctx, b, `#/study/course/detail/subject-course/${ID.cA}/6/${SID}`);
+    await playing(page);
+    await rateIs(page, 2);
+    await page.waitForFunction(() => window.__site.opens.length >= 2, null, { timeout: 20000, polling: 200 }); // 第 1 节播完 → 站点切到第 2 节
+    await playing(page);
+    const ui = await rateUi(page);
+    check('切到下一节：新播放器的按钮同样显示 2x', (await videoRate(page)) === 2 && sameUi(ui, UI('2x')), JSON.stringify(ui));
+    check('全程无未捕获异常', b.errors.length === 0, b.errors.join(' | '));
+    await ctx.close();
+  }
+  { // ④ 自动播放关闭：不替用户播放，显示同样同步成设置的倍速
+    const b = bag();
+    const ctx = await newCtx(browser, { inject: true, settings: { autoPlay: false } });
+    const page = await open(ctx, b, url);
+    await sleep(3000);
+    const st = await page.evaluate(() => { const v = document.querySelector('video'); return { rate: v.playbackRate, paused: v.paused }; });
+    const ui = await rateUi(page);
+    check('自动播放关闭：按钮显示 1.5x（视频没在播）', st.rate === 1.5 && st.paused === true && sameUi(ui, UI('1.5x', '1.5')), JSON.stringify(st) + ' ' + JSON.stringify(ui));
+    check('全程无未捕获异常', b.errors.length === 0, b.errors.join(' | '));
+    await ctx.close();
+  }
+}
+
+const SCENARIOS = { s1, s2, s3, s4, s5, s6, s7, s7b, s8, s9, s10, s11, s11b, s12, s13, s14, s15, s16, s17, s18, s19, s20 };
 const filter = process.argv[2] || '';
 const browser = await chromium.launch();
 try {
   for (const [name, fn] of Object.entries(SCENARIOS)) {
     if (filter && !name.startsWith(filter)) continue;
     console.log(`\n========== ${name} ==========`);
-    if (name === 's1' || name === 's3' || name === 's6' || name === 's7' || name === 's8' || name === 's11') await fn(browser, false);
+    if (name === 's1' || name === 's3' || name === 's6' || name === 's7' || name === 's8' || name === 's11' || name === 's15' || name === 's20') await fn(browser, false);
     await fn(browser, true);
   }
 } finally {
