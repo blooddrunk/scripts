@@ -1,3 +1,0 @@
-#!/bin/sh
-printf 'nftables v1.1.6\n'
-

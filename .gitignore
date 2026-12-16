@@ -32,68 +32,6 @@ node_modules/
 *privkey*
 
 # ============================================================
-# homelab/headscale-openwrt-bootstrap
-# ============================================================
-
-# 运行期状态与机密文件
-homelab/headscale-openwrt-bootstrap/**/*.state
-homelab/headscale-openwrt-bootstrap/**/*.sqlite
-homelab/headscale-openwrt-bootstrap/**/*.sqlite-shm
-homelab/headscale-openwrt-bootstrap/**/*.sqlite-wal
-homelab/headscale-openwrt-bootstrap/**/*.db
-homelab/headscale-openwrt-bootstrap/**/*.db-wal
-homelab/headscale-openwrt-bootstrap/**/*.db-shm
-
-# 测试 fixture 中的假身份标记文件需要入库
-!homelab/headscale-openwrt-bootstrap/tests/fixtures/openwrt/etc/tailscale/tailscaled.state
-
-# 设备配置快照含真实节点凭据（passwall2 uuid 等），仅保留在本地；
-# 其历史已从本仓库公开历史中滤除，原始完整历史见归档的私有旧仓库
-homelab/headscale-openwrt-bootstrap/backups/
-
-# 测试输出
-homelab/headscale-openwrt-bootstrap/tests/tmp/
-homelab/headscale-openwrt-bootstrap/**/.INCOMPLETE
-homelab/headscale-openwrt-bootstrap/**/manifest.sha256
-
-# ============================================================
-# homelab/openwrt-dns-daed
-# ============================================================
-
-# 测试沙箱与临时产物
-homelab/openwrt-dns-daed/**/*.db
-homelab/openwrt-dns-daed/**/*.db-wal
-homelab/openwrt-dns-daed/**/*.db-shm
-homelab/openwrt-dns-daed/tests/.sandbox/
-homelab/openwrt-dns-daed/tests/.dbg/
-
-# 本地个性化配置（避免误提交真实节点/公司域名）
-homelab/openwrt-dns-daed/**/local*.conf
-
-# 本地排障手册（含公司域名/内网信息，绝不提交）
-homelab/openwrt-dns-daed/**/*.local.md
-
-# ============================================================
-# homelab/router-home-upgrade-2512
-# ============================================================
-
-# 升级前设备备份（含 PPPoE 密码/节点凭据/tailscale 身份等）与预下载大文件，
-# 仅保留本地（异地副本在 raksmart:/root/router-home-backups/）
-homelab/router-home-upgrade-2512/backup-*/
-homelab/router-home-upgrade-2512/staging/
-
-# 体检采集原始输出（含 network 全文/PPPoE 密码/订阅 URL），同上仅本地
-homelab/router-home-upgrade-2512/discovery/
-
-# ============================================================
-# homelab/substore-operators
-# ============================================================
-
-# 部署实例文件，含订阅地址/节点信息，不入库（模板见 *.example.*）
-homelab/substore-operators/configs/keepwarm.conf
-homelab/substore-operators/configs/node-profile-rules.json
-
-# ============================================================
 # tampermonkey
 # ============================================================
 
