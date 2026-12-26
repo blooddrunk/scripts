@@ -1,0 +1,14 @@
+/* demo 页自己的样式：外部文件，带 style-src 'self' 的严格 CSP 场景下也照常生效 */
+html, body { margin: 0; min-height: 100%; background: #f8f9fa; color: #202124; font: 15px/1.6 Roboto, system-ui, "Segoe UI", "Microsoft YaHei", sans-serif; }
+.topbar { display: flex; align-items: center; height: 56px; padding: 0 24px; background: #fff; border-bottom: 1px solid #e8eaed; }
+.logo { font-size: 20px; font-weight: 500; color: #5f6368; }
+main { max-width: 640px; margin: 48px auto; padding: 0 24px; text-align: center; }
+h1 { font-size: 30px; font-weight: 400; margin: 0 0 8px; }
+.price { margin: 0 0 28px; color: #5f6368; font-size: 18px; }
+.price strong { color: #202124; font-size: 24px; }
+.dialog { padding: 28px; text-align: left; background: #fff; border: 1px solid #dadce0; border-radius: 16px; box-shadow: 0 2px 10px rgba(60, 64, 67, .15); }
+.dialog h2 { margin: 0 0 10px; font-size: 20px; font-weight: 500; }
+.dialog p { margin: 0; color: #3c4043; }
+.actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+.actions button { height: 40px; padding: 0 22px; border: 0; border-radius: 999px; background: #f1f3f4; color: #1a73e8; font: 500 14px Roboto, system-ui, sans-serif; cursor: pointer; }
+.actions button.primary { background: #1a73e8; color: #fff; }
