@@ -1,0 +1,79 @@
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.0",
+  "base_commit_sha": "d691021a7c2872df0a9749461c202e89ce5f0042",
+  "prompts": {},
+  "commit_stats": {
+    "git_diff_added_lines": 1497,
+    "git_diff_deleted_lines": 0,
+    "ai_additions": 0,
+    "ai_accepted": 0,
+    "BYMC": 1497,
+    "mixed_additions": 0,
+    "BYAC": 0,
+    "BYRC": 0,
+    "per_file": {
+      "tampermonkey/README.md": {
+        "BYMC": [
+          "15",
+          "45"
+        ],
+        "BYAC": [],
+        "BYRC": []
+      },
+      "tampermonkey/google-one-ai-student/README.md": {
+        "BYMC": [
+          "1-135"
+        ],
+        "BYAC": [],
+        "BYRC": []
+      },
+      "tampermonkey/google-one-ai-student/demo/ai-student.css": {
+        "BYMC": [
+          "1-14"
+        ],
+        "BYAC": [],
+        "BYRC": []
+      },
+      "tampermonkey/google-one-ai-student/demo/ai-student.html": {
+        "BYMC": [
+          "1-70"
+        ],
+        "BYAC": [],
+        "BYRC": []
+      },
+      "tampermonkey/google-one-ai-student/demo/fixtures/batchexecute.txt": {
+        "BYMC": [
+          "1-2"
+        ],
+        "BYAC": [],
+        "BYRC": []
+      },
+      "tampermonkey/google-one-ai-student/demo/fixtures/offer.json": {
+        "BYMC": [
+          "1"
+        ],
+        "BYAC": [],
+        "BYRC": []
+      },
+      "tampermonkey/google-one-ai-student/demo/verify.mjs": {
+        "BYMC": [
+          "1-492"
+        ],
+        "BYAC": [],
+        "BYRC": []
+      },
+      "tampermonkey/google-one-ai-student/google-one-ai-student.user.js": {
+        "BYMC": [
+          "1-781"
+        ],
+        "BYAC": [],
+        "BYRC": []
+      }
+    }
+  },
+  "ipa_account": "xieyuhao",
+  "commit_timestamp": 1798288492,
+  "requirement_id": ""
+}
