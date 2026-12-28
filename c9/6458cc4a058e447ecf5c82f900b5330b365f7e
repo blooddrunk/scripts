@@ -1,0 +1,20 @@
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.0",
+  "base_commit_sha": "c96458cc4a058e447ecf5c82f900b5330b365f7e",
+  "prompts": {},
+  "commit_stats": {
+    "git_diff_added_lines": 0,
+    "git_diff_deleted_lines": 3623,
+    "ai_additions": 0,
+    "ai_accepted": 0,
+    "BYMC": 0,
+    "mixed_additions": 0,
+    "BYAC": 0,
+    "BYRC": 0
+  },
+  "ipa_account": "xieyuhao",
+  "commit_timestamp": 1798426575,
+  "requirement_id": ""
+}
